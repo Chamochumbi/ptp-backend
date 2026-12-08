@@ -27,12 +27,20 @@ export function createCommandHandler({fetchImpl = fetch, apiKey = () => process.
   }
   async function owner(token) {
     let result;
-    try { result = await wix('/members/v1/members/my?fieldsets=FULL', token); }
-    catch(error) {
-      if(error.status !== 403)throw error;
-      result = await wix('/members/v1/members/my', token);
+    try {
+      try { result = await wix('/members/v1/members/my?fieldsets=FULL', token); }
+      catch(error) {
+        if(error.status !== 403)throw error;
+        result = await wix('/members/v1/members/my', token);
+      }
+    } catch(error) {
+      // Both identity endpoints refused access: signal revocation to the UI,
+      // which must cancel the queue and clear previously loaded private data.
+      if(error.status === 401)throw failure(401, 'session_required');
+      if(error.status === 403)throw failure(403, 'owner_required');
+      throw error;
     }
-    if (!isOwner(result.member)) throw failure(403, 'owner_required');
+    if (!isOwner(result?.member)) throw failure(403, 'owner_required');
     return result.member;
   }
   async function query(collection, limit, offset) {
@@ -47,7 +55,7 @@ export function createCommandHandler({fetchImpl = fetch, apiKey = () => process.
       if (error.status === 401 || error.status === 403) throw failure(503, 'service_permission_denied');
       throw error;
     }
-    if (!Array.isArray(result.dataItems)) throw failure(502, 'invalid_upstream_response');
+    if (!Array.isArray(result?.dataItems)) throw failure(502, 'invalid_upstream_response');
     return {dataItems:result.dataItems, pagingMetadata:result.pagingMetadata || {}};
   }
   function send(res, status, value, origin) {
