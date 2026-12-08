@@ -24,3 +24,19 @@ test('eventos distintos da mesma programação não são descartados',()=>{const
 test('catálogo vazio válido e cancelamentos retiram eventos sem ressuscitar fallback',()=>{const r=setup().PTPRadar;r.ingestCatalog({...catalog,items:catalog.items.map(x=>({...x,cancelled:true}))});assert.equal(r.select(undefined,undefined,'2026-11-14').length,0);r.unavailable();assert.equal(r.select(undefined,undefined,'2026-11-14').length,0);});
 test('falha de validação preserva catálogo anterior',()=>{const r=setup().PTPRadar;r.ingestCatalog(catalog);assert.throws(()=>r.ingestCatalog({...catalog,items:[{...catalog.items[0],url:'https://evil.test/track'}]}));assert.equal(r.select(undefined,undefined,'2026-11-14').length,catalog.items.length);});
 test('filtros de formato e gratuidade mantêm vínculo local',()=>{const r=setup().PTPRadar;r.ingestCatalog(catalog);const list=r.select(undefined,{search:'',topic:'all',source:'all',period:'all',modality:'Online',price:'free'},'2026-11-14');assert(list.some(x=>x.partnerId==='esalq'));assert(list.some(x=>x.id==='longevidade-intelectual-2026'));assert(list.every(x=>x.city==='Piracicaba'&&x.modality==='Online'&&/^Gratuito/.test(x.price)));});
+
+test('edição antiga e data futura não substituem a programação confirmada',()=>{
+ const r=setup().PTPRadar;r.ingestCatalog(catalog);
+ for(const updatedAt of ['2026-01-01T00:00:00Z','2099-01-01T00:00:00Z'])assert.throws(()=>r.ingestCatalog({...catalog,updatedAt,items:[]}));
+ assert.equal(r.select(undefined,undefined,'2026-11-14').length,catalog.items.length);
+});
+test('catálogo rejeitado não adiciona domínios ao conjunto confiável',()=>{
+ const r=setup().PTPRadar;
+ const sources=[{id:'unvalidated',name:'Fonte não validada',domains:['unvalidated.invalid']}];
+ assert.throws(()=>r.ingestCatalog({...catalog,sources,items:[{...catalog.items[0],start:'invalid'}]}));
+ assert.equal(r.normalize([{...sample,partnerId:'unvalidated',url:'https://unvalidated.invalid/evento'}]).length,0);
+});
+test('curadoria antiga tem aviso visível e não anuncia atualização recente',()=>{
+ const r=setup().PTPRadar;r.ingestCatalog(catalog);const html=r.render();
+ assert.match(html,/Há mais de sete dias sem nova curadoria/);assert(!html.includes('Programação atualizada.'));
+});
