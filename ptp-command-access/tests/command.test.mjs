@@ -81,3 +81,28 @@ test('FULL fieldset denial permits basic identity only with every owner attribut
  }
  f.state.basicStatus=403;assert.equal((await f.send()).status,403);
 });
+
+test('identity denial is a revocation signal and cancels the frontend queue',async t=>{
+ const {loadSources,accessRevoked}=await import('../frontend/ptp_command_data.js');
+ const f=await fixture(t);assert.equal((await f.send()).status,200);
+ f.state.memberStatus=403;f.state.basicStatus=403;
+ let requests=0;const before=f.calls.length;
+ const results=await loadSources(COLLECTIONS,{query:async collection=>{
+  requests++;const r=await f.send('query',{collection});
+  assert.equal(r.status,403);assert.equal(r.body.error,'owner_required');
+  throw Object.assign(new Error('denied'),{status:r.status,code:r.body.error});
+ }});
+ assert.ok(requests<=4);assert.ok(results.some(r=>accessRevoked(r?.reason)));
+ assert.ok(f.calls.slice(before).every(c=>c.url.includes('/members/')));
+});
+test('expired identity from either endpoint gives a sign-in message',async t=>{
+ for(const opts of [{memberStatus:401},{memberStatus:403,basicStatus:401}]){
+  const f=await fixture(t,opts);const r=await f.send();
+  assert.equal(r.status,401);assert.equal(r.body.error,'session_required');
+  assert.ok(f.calls.every(c=>c.url.includes('/members/')));
+ }
+});
+test('temporary identity outage is not misreported as account revocation',async t=>{
+ const f=await fixture(t,{memberStatus:503});const r=await f.send();
+ assert.equal(r.status,503);assert.equal(r.body.error,'upstream_denied');assert.equal(f.calls.length,1);
+});
